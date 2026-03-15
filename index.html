@@ -25,18 +25,13 @@
   </head>
   <body>
     <div class="app-shell">
-      <header class="hero">
-        <div class="hero-copy">
-          <p class="eyebrow">Stock Intelligence v1</p>
-          <h1>Portfolio rule checks for DriveWealth statements.</h1>
-          <p class="hero-text">
-            Import a CSV or PDF, review each holding, and see where any single
-            stock breaks your allocation rules.
-          </p>
-        </div>
-        <div class="hero-panel">
-          <div class="hero-panel-top">
-            <span class="mono">Input</span>
+      <main class="dashboard">
+        <section class="panel import-panel">
+          <div class="panel-header">
+            <div>
+              <p class="eyebrow">Input</p>
+              <h2>Portfolio import</h2>
+            </div>
             <span class="status-pill" id="source-badge">No file loaded</span>
           </div>
           <label class="upload-zone" id="upload-zone" for="file-input">
@@ -52,10 +47,8 @@
               Clear
             </button>
           </div>
-        </div>
-      </header>
+        </section>
 
-      <main class="dashboard">
         <section class="panel settings-panel">
           <div class="panel-header">
             <div>
@@ -86,38 +79,26 @@
               />
             </label>
           </div>
+          <div class="api-inline-status" id="api-status">
+            Financial data enrichment is offline. Start the app with the local Node server and an `FMP_API_KEY` to auto-classify holdings by market cap.
+          </div>
         </section>
 
         <section class="metrics-grid" id="metrics-grid"></section>
 
-        <section class="grid-two-up">
-          <section class="panel">
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">Visual</p>
-                <h2>Portfolio allocation strip</h2>
-              </div>
-              <p class="panel-meta">
-                Each block is sized by market value and colored by rule status.
-              </p>
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <p class="eyebrow">Visual</p>
+              <h2>Portfolio allocation strip</h2>
             </div>
-            <div id="allocation-strip" class="allocation-strip empty-state">
-              Load a file to render positions.
-            </div>
-          </section>
-
-          <section class="panel">
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">Coverage</p>
-                <h2>Bucket exposure</h2>
-              </div>
-              <p class="panel-meta">
-                Assign each stock to large, mid, or speculative for rule checks.
-              </p>
-            </div>
-            <div id="bucket-summary" class="bucket-summary"></div>
-          </section>
+            <p class="panel-meta">
+              Each block is sized by market value and colored by rule status.
+            </p>
+          </div>
+          <div id="allocation-strip" class="allocation-strip empty-state">
+            Load a file to render positions.
+          </div>
         </section>
 
         <section class="panel">
@@ -138,11 +119,12 @@
                   <th>Ticker</th>
                   <th>Name</th>
                   <th>Bucket</th>
+                  <th>Market cap</th>
                   <th>Shares</th>
                   <th>Avg price</th>
-                  <th>Last price</th>
-                  <th>Market value</th>
-                  <th>P/L</th>
+                  <th>Live price</th>
+                  <th>Live value</th>
+                  <th>Live P/L</th>
                   <th>Weight</th>
                   <th>Limit</th>
                   <th>Status</th>
@@ -150,7 +132,7 @@
               </thead>
               <tbody id="holdings-body">
                 <tr>
-                  <td colspan="11" class="empty-row">
+                  <td colspan="12" class="empty-row">
                     Upload a DriveWealth export to populate the analysis table.
                   </td>
                 </tr>

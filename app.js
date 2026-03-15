@@ -1,5 +1,3 @@
-const STORAGE_KEY = "stock-intelligence-buckets-v1";
-
 const state = {
   holdings: [],
   messages: [
@@ -10,12 +8,13 @@ const state = {
     },
   ],
   sourceLabel: "No file loaded",
+  enrichmentStatus:
+    "Financial data enrichment is offline. Start the app with the local Node server and an FMP_API_KEY to auto-classify holdings by market cap.",
   limits: {
     large: 10,
     mid: 5,
     speculative: 2.5,
   },
-  bucketAssignments: loadSavedBuckets(),
 };
 
 const dom = {
@@ -25,10 +24,10 @@ const dom = {
   sourceBadge: document.querySelector("#source-badge"),
   metricsGrid: document.querySelector("#metrics-grid"),
   allocationStrip: document.querySelector("#allocation-strip"),
-  bucketSummary: document.querySelector("#bucket-summary"),
   messages: document.querySelector("#messages"),
   holdingsBody: document.querySelector("#holdings-body"),
   tableMeta: document.querySelector("#table-meta"),
+  apiStatus: document.querySelector("#api-status"),
   limitLarge: document.querySelector("#limit-large"),
   limitMid: document.querySelector("#limit-mid"),
   limitSpeculative: document.querySelector("#limit-speculative"),
@@ -46,8 +45,9 @@ function init() {
   dom.limitLarge.addEventListener("input", handleLimitChange);
   dom.limitMid.addEventListener("input", handleLimitChange);
   dom.limitSpeculative.addEventListener("input", handleLimitChange);
-  dom.holdingsBody.addEventListener("change", handleBucketSelection);
+  dom.holdingsBody.addEventListener("change", handleAveragePriceEdit);
   render();
+  probeEnrichment();
 }
 
 function handleLimitChange() {
@@ -148,22 +148,6 @@ function commitPortfolio(holdings, label) {
   state.sourceLabel = label;
 
   const warnings = [];
-  const unclassified = state.holdings.filter((holding) => !holding.bucket).length;
-
-  if (unclassified) {
-    warnings.push({
-      tone: "warn",
-      text: `${unclassified} holding${unclassified > 1 ? "s are" : " is"} missing a bucket. Rule checks stay neutral until you tag them.`,
-    });
-  }
-
-  if (label.toLowerCase().endsWith(".pdf")) {
-    warnings.push({
-      tone: "info",
-      text:
-        "PDF parsing was applied. Review ticker names and bucket assignments before relying on the position limits.",
-    });
-  }
 
   setMessages(
     warnings.length
@@ -176,6 +160,7 @@ function commitPortfolio(holdings, label) {
         ]
   );
   render();
+  enrichHoldingsFromApi();
 }
 
 function setMessages(messages) {
@@ -331,6 +316,7 @@ function mapCsvRow(row, columns) {
     marketValue,
     profitLoss,
     bucket,
+    marketCap: null,
   });
 }
 
@@ -508,6 +494,7 @@ function parseStatementHoldingRow(line) {
     currentPrice: parseNumber(match.groups.marketPrice),
     marketValue: parseNumber(match.groups.marketValue),
     profitLoss: parseNumber(match.groups.gainLoss),
+    marketCap: null,
   });
 }
 
@@ -610,10 +597,7 @@ function createHolding(input) {
   const costBasis = shares && avgPrice ? shares * avgPrice : null;
   const profitLoss =
     Number.isFinite(input.profitLoss) ? input.profitLoss : marketValue && costBasis ? marketValue - costBasis : null;
-  const bucket =
-    normalizeBucket(input.bucket) ||
-    normalizeBucket(state.bucketAssignments[ticker]) ||
-    "";
+  const bucket = normalizeBucket(input.bucket);
 
   if (!ticker) {
     return null;
@@ -629,6 +613,7 @@ function createHolding(input) {
     costBasis,
     profitLoss,
     bucket,
+    marketCap: coercePositiveNumber(input.marketCap),
   };
 }
 
@@ -720,31 +705,49 @@ function getLimitForBucket(bucket) {
   return state.limits[bucket];
 }
 
-function handleBucketSelection(event) {
+function handleAveragePriceEdit(event) {
   const target = event.target;
-  if (!(target instanceof HTMLSelectElement) || !target.matches("[data-ticker]")) {
+  if (!(target instanceof HTMLInputElement) || !target.matches("[data-avg-price]")) {
     return;
   }
 
-  const ticker = target.dataset.ticker;
-  const bucket = normalizeBucket(target.value);
-  state.bucketAssignments[ticker] = bucket;
-  saveBuckets(state.bucketAssignments);
+  const ticker = target.dataset.avgPrice;
+  const nextAveragePrice = parseNumber(target.value);
 
   state.holdings = enrichHoldings(
-    state.holdings.map((holding) =>
-      holding.ticker === ticker ? { ...holding, bucket } : holding
-    )
+    state.holdings.map((holding) => {
+      if (holding.ticker !== ticker) {
+        return holding;
+      }
+
+      const avgPrice = Number.isFinite(nextAveragePrice) ? nextAveragePrice : null;
+      const costBasis =
+        Number.isFinite(avgPrice) && Number.isFinite(holding.shares)
+          ? holding.shares * avgPrice
+          : null;
+      const profitLoss =
+        Number.isFinite(holding.marketValue) && Number.isFinite(costBasis)
+          ? holding.marketValue - costBasis
+          : null;
+
+      return {
+        ...holding,
+        avgPrice,
+        costBasis,
+        profitLoss,
+      };
+    })
   );
+
   render();
 }
 
 function render() {
   renderSource();
   renderMessages();
+  renderApiStatus();
   renderMetrics();
   renderAllocationStrip();
-  renderBucketSummary();
   renderHoldingsTable();
 }
 
@@ -762,13 +765,17 @@ function renderMessages() {
   });
 }
 
+function renderApiStatus() {
+  dom.apiStatus.textContent = state.enrichmentStatus;
+}
+
 function renderMetrics() {
   if (!state.holdings.length) {
     dom.metricsGrid.innerHTML = [
-      createMetricCard("Portfolio value", "$0"),
-      createMetricCard("Positions", "0"),
-      createMetricCard("Rule breaches", "0"),
-      createMetricCard("Unclassified", "0"),
+    createMetricCard("Portfolio value", "$0"),
+    createMetricCard("Positions", "0"),
+    createMetricCard("Rule breaches", "0"),
+    createMetricCard("Unclassified", "0"),
       createMetricCard("Net P/L", "$0"),
     ].join("");
     return;
@@ -783,8 +790,8 @@ function renderMetrics() {
     createMetricCard("Portfolio value", formatCurrency(totalValue), "Across imported holdings"),
     createMetricCard("Positions", String(state.holdings.length), "Unique tickers after aggregation"),
     createMetricCard("Rule breaches", String(breaches), "Stocks above their bucket max"),
-    createMetricCard("Unclassified", String(unclassified), "Assign these before acting"),
-    createMetricCard("Net P/L", formatCurrency(netProfit), "Unrealized vs average cost"),
+    createMetricCard("Unclassified", String(unclassified), "Market-cap data unavailable"),
+    createMetricCard("Live P/L", formatCurrency(netProfit), "Calculated from live price vs average cost"),
   ].join("");
 }
 
@@ -837,46 +844,11 @@ function tileBackgroundForStatus(status) {
   return "linear-gradient(135deg, rgba(140, 167, 212, 0.26), rgba(14, 27, 48, 0.92))";
 }
 
-function renderBucketSummary() {
-  if (!state.holdings.length) {
-    dom.bucketSummary.innerHTML = [
-      createBucketCard("Large", "$0", "0 positions"),
-      createBucketCard("Mid", "$0", "0 positions"),
-      createBucketCard("Speculative", "$0", "0 positions"),
-    ].join("");
-    return;
-  }
-
-  const groups = ["large", "mid", "speculative"].map((bucket) => {
-    const holdings = state.holdings.filter((holding) => holding.bucket === bucket);
-    return {
-      bucket,
-      count: holdings.length,
-      value: holdings.reduce((sum, holding) => sum + (holding.marketValue || 0), 0),
-      weight: holdings.reduce((sum, holding) => sum + (holding.weight || 0), 0),
-    };
-  });
-
-  dom.bucketSummary.innerHTML = groups
-    .map((group) =>
-      createBucketCard(
-        labelForBucket(group.bucket),
-        formatCurrency(group.value),
-        `${group.count} position${group.count === 1 ? "" : "s"} • ${formatPercent(group.weight)}`
-      )
-    )
-    .join("");
-}
-
-function createBucketCard(label, value, meta) {
-  return `<article class="bucket-card"><p class="bucket-label">${label}</p><strong>${value}</strong><p>${meta}</p></article>`;
-}
-
 function renderHoldingsTable() {
   if (!state.holdings.length) {
     dom.tableMeta.textContent = "No holdings loaded.";
     dom.holdingsBody.innerHTML =
-      '<tr><td colspan="11" class="empty-row">Upload a DriveWealth export to populate the analysis table.</td></tr>';
+      '<tr><td colspan="12" class="empty-row">Upload a DriveWealth export to populate the analysis table.</td></tr>';
     return;
   }
 
@@ -890,37 +862,27 @@ function renderHoldingsTable() {
             <strong>${escapeHtml(holding.name)}</strong>
             <small>${formatShares(holding.shares)} shares</small>
           </td>
-          <td>
-            <select data-ticker="${holding.ticker}">
-              ${createBucketOptions(holding.bucket)}
-            </select>
-          </td>
+          <td>${labelForBucket(holding.bucket)}</td>
+          <td>${formatLargeNumber(holding.marketCap)}</td>
           <td>${formatShares(holding.shares)}</td>
-          <td>${formatCurrency(holding.avgPrice)}</td>
+          <td>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              inputmode="decimal"
+              data-avg-price="${holding.ticker}"
+              value="${formatEditableNumber(holding.avgPrice)}"
+            />
+          </td>
           <td>${formatCurrency(holding.currentPrice)}</td>
           <td>${formatCurrency(holding.marketValue)}</td>
           <td class="${valueClass(holding.profitLoss)}">${formatCurrency(holding.profitLoss)}</td>
           <td>${formatPercent(holding.weight)}</td>
-          <td>${holding.limit ? formatPercent(holding.limit) : "Assign bucket"}</td>
+          <td>${holding.limit ? formatPercent(holding.limit) : "No market cap"}</td>
           <td>${renderStatusTag(holding)}</td>
         </tr>
       `
-    )
-    .join("");
-}
-
-function createBucketOptions(currentValue) {
-  const options = [
-    { value: "", label: "Assign bucket" },
-    { value: "large", label: "Large cap" },
-    { value: "mid", label: "Mid cap" },
-    { value: "speculative", label: "Speculative" },
-  ];
-
-  return options
-    .map(
-      (option) =>
-        `<option value="${option.value}" ${option.value === currentValue ? "selected" : ""}>${option.label}</option>`
     )
     .join("");
 }
@@ -933,7 +895,7 @@ function renderStatusTag(holding) {
   if (holding.status === "ok") {
     return '<span class="status-tag status-good">Within rule</span>';
   }
-  return '<span class="status-tag status-unknown">Needs bucket</span>';
+  return '<span class="status-tag status-unknown">No market cap</span>';
 }
 
 function labelForBucket(bucket) {
@@ -974,6 +936,25 @@ function formatShares(value) {
   return value >= 100 ? value.toFixed(0) : value.toFixed(2).replace(/\.00$/, "");
 }
 
+function formatLargeNumber(value) {
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
+
+  return new Intl.NumberFormat("en-US", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
+function formatEditableNumber(value) {
+  if (!Number.isFinite(value)) {
+    return "";
+  }
+
+  return value.toFixed(2);
+}
+
 function valueClass(value) {
   if (!Number.isFinite(value)) {
     return "";
@@ -990,14 +971,111 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-function loadSavedBuckets() {
+async function probeEnrichment() {
   try {
-    return JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "{}");
+    const response = await fetch("/api/health");
+    if (!response.ok) {
+      throw new Error("offline");
+    }
+
+    const data = await response.json();
+    state.enrichmentStatus = data.configured
+      ? "Financial data enrichment is online. Holdings will auto-classify using market cap from Financial Modeling Prep."
+      : "Local API server is online, but FMP_API_KEY is missing. Set it before starting the server to auto-classify holdings.";
   } catch (_error) {
-    return {};
+    state.enrichmentStatus =
+      "Financial data enrichment is offline. Start the app with the local Node server and an FMP_API_KEY to auto-classify holdings by market cap.";
+  }
+  renderApiStatus();
+}
+
+async function enrichHoldingsFromApi() {
+  if (!state.holdings.length) {
+    return;
+  }
+
+  try {
+    const symbols = state.holdings.map((holding) => holding.ticker).join(",");
+    const response = await fetch(`/api/enrich?symbols=${encodeURIComponent(symbols)}`);
+
+    if (response.status === 503) {
+      state.enrichmentStatus =
+        "Local API server is online, but FMP_API_KEY is missing. Set it before starting the server to auto-classify holdings.";
+      render();
+      return;
+    }
+
+    if (!response.ok) {
+      throw new Error("Unable to enrich holdings");
+    }
+
+    const data = await response.json();
+    const byTicker = new Map(
+      (data.holdings || []).map((holding) => [
+        holding.symbol,
+        {
+          marketCap: holding.marketCap,
+          price: holding.price,
+          companyName: holding.companyName,
+          bucket: classifyBucketFromMarketCap(holding.marketCap),
+        },
+      ])
+    );
+
+    state.holdings = enrichHoldings(
+      state.holdings.map((holding) => {
+        const enrichment = byTicker.get(holding.ticker);
+        if (!enrichment) {
+          return holding;
+        }
+
+        const currentPrice = Number.isFinite(enrichment.price)
+          ? enrichment.price
+          : holding.currentPrice;
+        const marketValue =
+          holding.shares && Number.isFinite(currentPrice)
+            ? holding.shares * currentPrice
+            : holding.marketValue;
+        const costBasis =
+          holding.shares && holding.avgPrice ? holding.shares * holding.avgPrice : holding.costBasis;
+        const profitLoss =
+          Number.isFinite(marketValue) && Number.isFinite(costBasis)
+            ? marketValue - costBasis
+            : holding.profitLoss;
+
+        return {
+          ...holding,
+          name: enrichment.companyName || holding.name,
+          marketCap: Number.isFinite(enrichment.marketCap)
+            ? enrichment.marketCap
+            : holding.marketCap,
+          currentPrice,
+          marketValue,
+          profitLoss,
+          bucket: enrichment.bucket || holding.bucket,
+        };
+      })
+    );
+
+    state.enrichmentStatus =
+      "Financial data enrichment is online. Holdings are auto-classified by market cap and live P/L is calculated from API price versus document average cost.";
+    render();
+  } catch (_error) {
+    state.enrichmentStatus =
+      "Automatic enrichment failed for this session. Imported holdings are still loaded, but market-cap classification is unavailable right now.";
+    render();
   }
 }
 
-function saveBuckets(buckets) {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(buckets));
+function classifyBucketFromMarketCap(marketCap) {
+  if (!Number.isFinite(marketCap)) {
+    return "";
+  }
+  if (marketCap >= 10000000000) {
+    return "large";
+  }
+  if (marketCap >= 2000000000) {
+    return "mid";
+  }
+  return "speculative";
 }

@@ -12,25 +12,37 @@ Browser app for importing DriveWealth portfolio exports and checking each holdin
 - Accepts statement `PDF` uploads with best-effort text extraction
 - Aggregates repeated ticker rows into one position
 - Shows average price, last price, market value, unrealized P/L, and portfolio weight
-- Lets you assign each stock to `large`, `mid`, or `speculative`
+- Auto-classifies each stock into `large`, `mid`, or `speculative` from market cap
 - Flags any position that breaches the configured rule
-- Persists bucket assignments in browser `localStorage`
 
 ## Run locally
 
-Because the app loads `pdf.js` from a CDN worker, serve it over a local HTTP server:
+Start the built-in local server so the app can also enrich holdings through Financial Modeling Prep:
+
+```bash
+cd /Users/rimildeyjsr/stock-intelligence
+cp .env.example .env
+# then add your FMP_API_KEY to .env
+node server.js
+```
+
+Then open `http://localhost:4173`.
+
+If you only want static file serving and do not need automatic market-cap enrichment, this still works:
 
 ```bash
 cd /Users/rimildeyjsr/stock-intelligence
 python3 -m http.server 4173
 ```
 
-Then open `http://localhost:4173`.
-
 ## Notes
 
 - CSV import is the preferred path for clean analysis.
 - PDF parsing is intentionally conservative. If a statement layout is unusual, export CSV from DriveWealth and import that instead.
-- v1 does not fetch live market cap or recommendations. Bucket assignment is manual for now.
+- Automatic classification uses Financial Modeling Prep profile and quote data.
+- Default bucket thresholds are:
+  - `Large cap`: market cap `>= $10B`
+  - `Mid cap`: market cap `>= $2B` and `< $10B`
+  - `Speculative`: market cap `< $2B`
 - v2 can add finance API integrations for stock discovery and buy/sell intelligence.
 - There is no demo mode in the app. It only works with uploaded portfolio files.
