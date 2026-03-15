@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stock Intelligence v1</title>
+    <meta
+      name="description"
+      content="Upload DriveWealth CSV or PDF files to analyze portfolio exposure, limits, and position performance."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <script
+      defer
+      src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    ></script>
+    <script defer src="./app.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">Stock Intelligence v1</p>
+          <h1>Portfolio rule checks for DriveWealth statements.</h1>
+          <p class="hero-text">
+            Import a CSV or PDF, review each holding, and see where any single
+            stock breaks your allocation rules.
+          </p>
+        </div>
+        <div class="hero-panel">
+          <div class="hero-panel-top">
+            <span class="mono">Input</span>
+            <span class="status-pill" id="source-badge">No file loaded</span>
+          </div>
+          <label class="upload-zone" id="upload-zone" for="file-input">
+            <input id="file-input" type="file" accept=".csv,.pdf" hidden />
+            <span>Drop a DriveWealth CSV or PDF here</span>
+            <small>
+              CSV is the most reliable path. PDF parsing is best-effort and is
+              designed for statement-style holdings tables.
+            </small>
+          </label>
+          <div class="hero-actions">
+            <button id="clear-data" class="button-secondary" type="button">
+              Clear
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="dashboard">
+        <section class="panel settings-panel">
+          <div class="panel-header">
+            <div>
+              <p class="eyebrow">Allocation rules</p>
+              <h2>Position size limits</h2>
+            </div>
+            <p class="panel-meta">
+              Limits apply per stock as a percentage of total portfolio value.
+            </p>
+          </div>
+          <div class="settings-grid">
+            <label>
+              <span>Large cap max %</span>
+              <input id="limit-large" type="number" min="0" step="0.1" value="10" />
+            </label>
+            <label>
+              <span>Mid cap max %</span>
+              <input id="limit-mid" type="number" min="0" step="0.1" value="5" />
+            </label>
+            <label>
+              <span>Speculative max %</span>
+              <input
+                id="limit-speculative"
+                type="number"
+                min="0"
+                step="0.1"
+                value="2.5"
+              />
+            </label>
+          </div>
+        </section>
+
+        <section class="metrics-grid" id="metrics-grid"></section>
+
+        <section class="grid-two-up">
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Visual</p>
+                <h2>Portfolio allocation strip</h2>
+              </div>
+              <p class="panel-meta">
+                Each block is sized by market value and colored by rule status.
+              </p>
+            </div>
+            <div id="allocation-strip" class="allocation-strip empty-state">
+              Load a file to render positions.
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Coverage</p>
+                <h2>Bucket exposure</h2>
+              </div>
+              <p class="panel-meta">
+                Assign each stock to large, mid, or speculative for rule checks.
+              </p>
+            </div>
+            <div id="bucket-summary" class="bucket-summary"></div>
+          </section>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <p class="eyebrow">Holdings</p>
+              <h2>All positions</h2>
+            </div>
+            <p class="panel-meta" id="table-meta">
+              No holdings loaded.
+            </p>
+          </div>
+          <div id="messages" class="messages"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Ticker</th>
+                  <th>Name</th>
+                  <th>Bucket</th>
+                  <th>Shares</th>
+                  <th>Avg price</th>
+                  <th>Last price</th>
+                  <th>Market value</th>
+                  <th>P/L</th>
+                  <th>Weight</th>
+                  <th>Limit</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="holdings-body">
+                <tr>
+                  <td colspan="11" class="empty-row">
+                    Upload a DriveWealth export to populate the analysis table.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>
